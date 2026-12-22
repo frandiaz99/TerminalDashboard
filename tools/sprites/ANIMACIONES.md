@@ -99,7 +99,7 @@ Opciones de cada animación (`anims`):
 - `hasta=N`: usar solo los primeros N cuadros (si el último no cierra el bucle).
 - `mascota=True`: la mascota ya está dibujada en los cuadros (el motor no agrega la de `MASCOTAS`).
 
-### Ritmo y movimiento continuo (opcional, hoy lo usa Nico)
+### Ritmo y movimiento continuo (opcional, hoy lo usan Nico y Fran)
 
 Con `secuencia` cada paso tiene su cuadro, su duración y un movimiento que el motor calcula en cada refresco de
 pantalla (60 FPS). Reemplaza a `bucle`, `pausa` y `pausaEn`; puede repetir u omitir cuadros:
@@ -114,7 +114,8 @@ pasos seguidos iguales forman un solo arco), `cae` (se aplasta y rebota), `mece:
 
 `nico_pulir.py` limpia los cuadros de Nico después de pixelar: pelo, restos rosados, efectos rotos, y apoya en el piso
 los cuadros de salto (la altura la pone el motor). Si cambia la hoja de Nico, revisar los números de cuadro de ese
-archivo y de las secuencias de `nico.py`.
+archivo y de las secuencias de `nico.py`. `fran_pulir.py` hace lo mismo con los de Fran (y vuelve a llenar el líquido
+violeta de los frascos, que se agujerea al quitar el fondo magenta).
 
 Escala con `igualar`: si una fila empieza sentada o en el piso, apuntala a una fila de la misma hoja que
 empiece parada (p. ej. `'piano': 'guitarra'`); si no, el personaje sale gigante.
