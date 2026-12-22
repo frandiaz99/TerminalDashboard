@@ -13,6 +13,7 @@ python fran.py  hojas/fran.png  salida/fran
 python nico.py  hojas/nico.png  salida/nico
 for p in andy dante fran; do python pixelize.py salida/$p; done
 python pixelize.py salida/nico salida/nico_dino.png
+python nico_pulir.py salida/nico
 for p in andy dante fran nico; do python empaquetar.py salida/$p salida/atlas/$p; done
 python medallas.py hojas/medallas.png salida/medallas.png
 echo "listo: salida/"

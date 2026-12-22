@@ -126,7 +126,7 @@
       anims[nombre] = {
         nombre, titulo: a.titulo || nombre, cuadros: frames.length, ms: a.ms || 300, pausa: a.pausa || a.ms || 300,
         pausaEn: a.pausaEn ?? frames.length - 1,       // cuadro donde se detiene (el clímax); por defecto, el último
-        alto: a.alto || m.h, mascota: !!a.mascota, w: a.w, h: a.h, talon: m.talon || 0, frames, img,
+        alto: a.alto || m.h, mascota: !!a.mascota, tiempos: a.tiempos, mov: a.mov, w: a.w, h: a.h, talon: m.talon || 0, frames, img,
       };
     }
     ANIMS.set(id, { podio: at.podio || {}, anims });
@@ -168,7 +168,16 @@
       `<image href="${esc(c.src)}" width="${c.aw}" height="${c.ah}"/></svg>`;
   }
   // Atributos para que el reloj de animación cambie de cuadro: "src x y|src x y|…"
-  const framesAttr = (an, k) => ` data-frames="${esc(an.frames.map(f => `${f.src} ${f.x} ${f.y}`).join("|"))}" data-ms="${an.ms}" data-pausa="${an.pausa}" data-pi="${an.pausaEn ?? an.frames.length - 1}"${k ? ` data-k="${k}"` : ""}`;
+  const framesAttr = (an, k) => ` data-frames="${esc(an.frames.map(f => `${f.src} ${f.x} ${f.y}`).join("|"))}" data-ms="${an.ms}" data-pausa="${an.pausa}" data-pi="${an.pausaEn ?? an.frames.length - 1}"${k ? ` data-k="${k}"` : ""}` +
+    (an.tiempos ? ` data-tiempos="${an.tiempos.join(",")}"` : "") + (an.mov ? ` data-mov="${esc(an.mov.join(","))}"` : "");
+  // punto de apoyo del cuerpo (entre los pies), en píxeles del cuadro
+  const apoyo = an => an.talon + an.alto * .18;
+  // Cuadro animado del podio; si tiene movimiento, va dentro de un <g> que el reloj transforma.
+  function animSVG(an, x, y, k) {
+    const w = an.w * k, h = an.h * k;
+    if (!an.mov) return cuadroSVG(an.frames[0], x, y, w, h, framesAttr(an));
+    return `<g style="transform-box:view-box;transform-origin:0 0">${cuadroSVG(an.frames[0], x, y, w, h, `${framesAttr(an)} data-ox="${(x + apoyo(an) * k).toFixed(2)}" data-oy="${(y + h).toFixed(2)}" data-esc="${k}"`)}</g>`;
+  }
 
   // Animaciones: avatars/sprites/<id>/animaciones.json + una carpeta por animación con 1.png, 2.png…
   const ANIMS = new Map();         // id → { podio: { gana, otro }, anims: { nombre → {...} } }
@@ -177,33 +186,90 @@
   function posesDe(nombre) { const id = spriteDe(nombre); return POSES.filter(p => META.has(id + "/" + p)); }
   function animaciones(nombre) { const s = ANIMS.get(spriteDe(nombre)); return s ? Object.values(s.anims).map(a => ({ nombre: a.nombre, titulo: a.titulo, ancho: a.w / a.alto })) : []; }
 
-  // Un solo reloj para todas las animaciones de la página: cambia el cuadro de cada
-  // elemento con data-frames cuando le toca. En el último cuadro espera "pausa".
+  // ───────────────────────── movimiento continuo ─────────────────────────
+  // Los cuadros son poses; entre una y otra la figura se desplaza, estira e inclina en cada refresco de
+  // pantalla (60 por segundo o más). Solo en las animaciones que traen "mov" en atlas.json: un movimiento
+  // por paso, "nombre" o "nombre:fuerza". Pasos seguidos con el mismo movimiento forman uno solo.
+  // Cada función recibe p (avance de 0 a 1), t (ms desde que empezó), f (fuerza) y T (reloj global en ms),
+  // y devuelve y (altura en píxeles del dibujo), x, sy (estiramiento vertical desde los pies) y r (grados).
+  const TAU = Math.PI * 2;
+  const rebote = (t, f) => f * Math.exp(-t / 90) * Math.cos(t / 42);          // resorte que se apaga
+  const MOVIMIENTOS = {
+    respira: (p, t, f, T) => ({ sy: 1 + .012 * f * Math.sin(T / 2600 * TAU) }),
+    suspira: (p, t, f) => ({ sy: 1 + .035 * f * Math.sin(p * TAU) * (1 - p * .4) }),
+    agacha: (p, t, f) => ({ sy: 1 - .1 * f * Math.sin(Math.min(1, p * 1.3) * Math.PI / 2) }),
+    salto: (p, t, f) => ({ y: f * 4 * p * (1 - p), sy: 1 + .07 * Math.abs(1 - 2 * p) }),
+    cae: (p, t, f) => ({ sy: 1 - rebote(t, .15 * f) }),
+    mece: (p, t, f) => ({ r: f * Math.sin(p * TAU * 2) * Math.sin(p * Math.PI), sy: 1 - rebote(t, .05) }),
+    tiembla: (p, t, f) => ({ x: f * Math.sin(t / 26) * (.4 + .6 * p), sy: 1 - rebote(t, .04) }),
+    "": (p, t) => ({ sy: 1 - rebote(t, .05) }),
+  };
+  function movimiento(paso, avance, T) {
+    const m = paso.fn(Math.min(1, (paso.antes + avance) / paso.total), paso.antes + avance, paso.f, T);
+    const sy = m.sy ?? 1;
+    return { x: m.x || 0, y: m.y || 0, r: m.r || 0, sy, sx: 1 + (1 - sy) * .7 };   // al aplastarse se ensancha
+  }
+  // Pasos de una animación a partir de sus atributos: cuadro, duración y movimiento de cada uno.
+  function pasosDe(el) {
+    const d = el.dataset, fr = d.frames.split("|"), n = fr.length;
+    const pi = d.pi !== undefined ? +d.pi : n - 1;
+    const tiempos = d.tiempos ? d.tiempos.split(",").map(Number) : fr.map((_, i) => i === pi ? +d.pausa : +d.ms);
+    const mov = d.mov !== undefined ? d.mov.split(",") : null;
+    const pasos = fr.map((c, i) => {
+      const [src, x, y] = c.split(" ");
+      const [nombre, f] = mov ? (mov[i] || "").split(":") : [];
+      return { src, x: +x, y: +y, ms: tiempos[i] || +d.ms, fn: mov && (MOVIMIENTOS[nombre] || MOVIMIENTOS[""]), f: f ? +f : 1, antes: 0, total: 0 };
+    });
+    if (mov) for (let i = 0; i < n;) {           // agrupar pasos seguidos con el mismo movimiento (un salto de varios cuadros)
+      let j = i, total = 0;
+      while (j < n && mov[j] === mov[i] && (j === i || mov[i])) { pasos[j].antes = total; total += pasos[j].ms; j++; }
+      for (; i < j; i++) pasos[i].total = total;
+    }
+    return pasos;
+  }
+
+  // Un solo reloj para todas las animaciones de la página: en cada refresco de pantalla cambia el cuadro
+  // de los elementos con data-frames a los que les toca, y mueve los que tienen data-mov.
   function animar() {
     if (global.__avataresReloj) return;
     if (global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    global.__avataresReloj = setInterval(() => {
-      const now = performance.now();
+    const estados = new WeakMap();                             // elemento → { pasos, i, desde, src }
+    const tic = now => {
+      global.__avataresReloj = requestAnimationFrame(tic);
       for (const el of document.querySelectorAll("[data-frames]")) {
-        if (now < +(el.dataset.t || 0)) continue;
-        const fr = el.dataset.frames.split("|");
-        const i = (+(el.dataset.i || 0) + 1) % fr.length;
-        el.dataset.i = i;
-        const pi = el.dataset.pi !== undefined ? +el.dataset.pi : fr.length - 1;
-        el.dataset.t = now + (i === pi ? +el.dataset.pausa : +el.dataset.ms);
-        const [src, x, y] = fr[i].split(" ");
-        if (el.tagName.toLowerCase() === "svg") {            // podio: se mueve el viewBox sobre el atlas
-          const vb = el.viewBox.baseVal;
-          el.setAttribute("viewBox", `${x} ${y} ${vb.width} ${vb.height}`);
-          const im = el.firstElementChild;
-          if (im.getAttribute("href") !== src) im.setAttribute("href", src);
-        } else {                                               // HTML: se mueve el fondo del <span>
+        let st = estados.get(el);
+        if (!st) { const pasos = pasosDe(el); estados.set(el, st = { pasos, i: 0, desde: now, src: pasos[0].src }); }
+        const svg = el.namespaceURI !== "http://www.w3.org/1999/xhtml";
+        if (now - st.desde >= st.pasos[st.i].ms) {
+          // se arrastra lo que sobró para no perder ritmo, salvo que la pestaña haya estado oculta
+          const sobra = now - st.desde - st.pasos[st.i].ms;
+          st.i = (st.i + 1) % st.pasos.length;
+          st.desde = sobra < 100 ? now - sobra : now;
+          const { src, x, y } = st.pasos[st.i];
+          if (svg) {                                           // podio: se mueve el viewBox sobre el atlas
+            const vb = el.viewBox.baseVal;
+            el.setAttribute("viewBox", `${x} ${y} ${vb.width} ${vb.height}`);
+            if (st.src !== src) el.firstElementChild.setAttribute("href", src);
+          } else {                                             // HTML: se mueve el fondo del <span>
+            const k = +el.dataset.k;
+            el.style.backgroundPosition = `${(-x * k).toFixed(2)}px ${(-y * k).toFixed(2)}px`;
+            if (st.src !== src) el.style.backgroundImage = `url('${src}')`;
+          }
+          st.src = src;
+        }
+        const paso = st.pasos[st.i];
+        if (!paso.fn) continue;
+        const m = movimiento(paso, now - st.desde, now), num = v => v.toFixed(4);
+        if (svg) {                                             // el <g> que lo envuelve; gira y se estira desde los pies
+          const ox = +el.dataset.ox, oy = +el.dataset.oy, k = +el.dataset.esc;
+          el.parentNode.setAttribute("transform", `translate(${num(ox + m.x * k)} ${num(oy - m.y * k)}) rotate(${num(m.r)}) scale(${num(m.sx)} ${num(m.sy)}) translate(${-ox} ${-oy})`);
+        } else {
           const k = +el.dataset.k;
-          el.style.backgroundPosition = `${(-x * k).toFixed(2)}px ${(-y * k).toFixed(2)}px`;
-          if (el.dataset.src !== src) { el.dataset.src = src; el.style.backgroundImage = `url('${src}')`; }
+          el.style.transform = `translate(${num(m.x * k)}px, ${num(-m.y * k)}px) rotate(${num(m.r)}deg) scale(${num(m.sx)}, ${num(m.sy)})`;
         }
       }
-    }, 40);
+    };
+    global.__avataresReloj = requestAnimationFrame(tic);
   }
 
   // si falta una pose se usa la de parado; si falta todo, el primer personaje cargado
@@ -303,7 +369,7 @@
     let k, cw, ch, pj;
     if (an) {
       k = alto / an.alto; cw = an.w * k; ch = an.h * k;
-      pj = `<span class="avt-pj" style="width:${cw.toFixed(1)}px;height:${ch.toFixed(1)}px">${cuadroHTML(an.frames[0], k, "", framesAttr(an, k))}</span>`;
+      pj = `<span class="avt-pj" style="width:${cw.toFixed(1)}px;height:${ch.toFixed(1)}px">${cuadroHTML(an.frames[0], k, an.mov ? `transform-origin:${(apoyo(an) * k).toFixed(1)}px 100%;` : "", framesAttr(an, k))}</span>`;
     } else {
       k = alto / (meta(id, "parado") || mt).h; cw = mt.w * k; ch = mt.h * k;
       pj = `<span class="avt-pj quieto" style="width:${cw.toFixed(1)}px;height:${ch.toFixed(1)}px">${cuadroHTML(mt, k)}<svg viewBox="0 0 ${mt.w} ${mt.h}" overflow="visible" shape-rendering="crispEdges">${fx}</svg></span>`;
@@ -422,7 +488,7 @@
         if (an) {
           const k = ALTO_PJ / an.alto, w = an.w * k, h = an.h * k;
           const x = b.x + BW / 2 - (an.talon + an.alto * .22) * k, y = top - h;
-          g.push(cuadroSVG(an.frames[0], x, y, w, h, framesAttr(an)));
+          g.push(animSVG(an, x, y, k));
           const pet = an.mascota ? null : mascotaDe(p.nombre);
           if (pet) {
             // detrás del personaje (mira a la derecha), así no tapa lo que tiene en las manos
@@ -453,7 +519,7 @@
       const cx = CUARTO.x + CUARTO.w / 2, base = meta(id, "parado");
       if (an) {
         const k = ALTO_PJ / an.alto, w = an.w * k, h = an.h * k;
-        chars.push(grupoPJ(4, [cuadroSVG(an.frames[0], cx - w / 2, GROUND - h, w, h, framesAttr(an))], cx, GROUND - 1, Math.min(40, w * .8), opts.entrada));
+        chars.push(grupoPJ(4, [animSVG(an, cx - w / 2, GROUND - h, k)], cx, GROUND - 1, Math.min(40, w * .8), opts.entrada));
       } else {
         const mt = meta(id, "sentado");
         if (mt) {

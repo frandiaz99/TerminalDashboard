@@ -29,7 +29,7 @@ def empaquetar(src, out):
     if os.path.exists(fj):
         man = json.load(open(fj, encoding="utf-8"))
     for nombre, a in man.get("animaciones", {}).items():
-        for i in range(a["cuadros"]):
+        for i in sorted(set(a.get("orden", range(a["cuadros"])))):      # los cuadros que no se usan no van al atlas
             items.append((("anim", nombre, i), Image.open(os.path.join(src, nombre, f"{i + 1}.png")).convert("RGBA")))
 
     # estantes: de más alto a más bajo, llenando filas de hasta ANCHO px
@@ -57,7 +57,7 @@ def empaquetar(src, out):
             nombre = clave[1]
             a = man["animaciones"][nombre]
             if nombre not in anims:
-                anims[nombre] = {k: a[k] for k in ("titulo", "ms", "pausa", "pausaEn", "alto", "mascota") if k in a}
+                anims[nombre] = {k: a[k] for k in ("titulo", "ms", "pausa", "pausaEn", "alto", "mascota", "tiempos", "mov") if k in a}
                 anims[nombre].update(w=im.width, h=im.height, cuadros=[None] * a["cuadros"])
             anims[nombre]["cuadros"][clave[2]] = [x, y]
     # "orden": secuencia de reproducción (puede repetir cuadros, p. ej. ida y vuelta) sin duplicar imágenes

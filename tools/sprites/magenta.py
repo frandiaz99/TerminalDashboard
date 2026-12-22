@@ -11,6 +11,8 @@ Lo usan los scripts de cada personaje (fran.py, andy.py…) pasándole su config
                (por defecto: va y vuelve para terminar como empieza) o "natural" (la fila ya cierra el ciclo)  mascota: True si la
                mascota ya aparece dentro de los cuadros (el tablero no dibuja otra al lado)  anclaje: "grande" (pie de atrás de la figura más ancha, p. ej. la moto), "centro" (por defecto,
                centro del cuerpo) o "talon" (el pie de atrás queda fijo: para caídas hacia adelante)
+               "secuencia"?: [(cuadro, ms, movimiento), ...] orden, duración y movimiento de cada paso (reemplaza a
+               bucle y pausa; puede repetir u omitir cuadros). Movimientos: ver MOVIMIENTOS en avatars/engine.js
   podio        {"gana", "otro", "ultimo"}
   por_columnas filas donde cada cuadro tiene varias figuras grandes (ej. Nico + el dino): los cuadros
                se separan por los espacios vacíos más anchos entre columnas
@@ -255,7 +257,11 @@ def _salida(F, IMG, out, ALTO, referencia, poses, anims, podio, igualar, prev, m
         man['animaciones'][nombre] = {'titulo': d['titulo'], 'cuadros': n, 'ms': d['ms'], 'pausa': d['pausa'], 'alto': ALTO}
         # bucle "idayvuelta" (por defecto): llega al último cuadro, se detiene ahí y vuelve al primero,
         # así la animación termina como empieza. "natural": la secuencia ya termina como empieza.
-        if d.get('bucle', 'idayvuelta') == 'idayvuelta' and n > 2:
+        if 'secuencia' in d:
+            sec = d['secuencia']
+            assert all(0 <= i < n for i, _, _ in sec), f'{nombre}: la secuencia usa un cuadro que no existe'
+            man['animaciones'][nombre].update(orden=[i for i, _, _ in sec], tiempos=[t for _, t, _ in sec], mov=[m for _, _, m in sec])
+        elif d.get('bucle', 'idayvuelta') == 'idayvuelta' and n > 2:
             man['animaciones'][nombre]['orden'] = list(range(n)) + list(range(n - 2, 0, -1))
             man['animaciones'][nombre]['pausaEn'] = n - 1
         elif 'pausaEn' in d:                   # bucle natural con la pausa en un cuadro elegido (el clímax)

@@ -145,6 +145,9 @@
   /* borde claro suave: separa los contornos negros (y el dino) del fondo oscuro */
   .avt img, .avt .spr, .podio-svg image { filter: drop-shadow(0 0 1px rgba(214, 219, 226, .55)); image-rendering: pixelated; }
   .avt .spr { position: absolute; left: 0; top: 0; display: block; background-repeat: no-repeat; }
+  /* con movimiento continuo: sin borde claro (además, recalcular el filtro a 60 FPS es muy lento) */
+  .avt .spr[data-mov], .podio-svg [data-mov] image { filter: none; }
+  .avt .spr[data-mov] { will-change: transform; }
   a.pl { color: inherit; text-decoration: none; }
   a.pl:hover .nm, a.pl:hover b, a.pl:hover > span { text-decoration: underline; text-underline-offset: 3px; }
   .avt-pj { position: absolute; left: 0; top: 0; }
@@ -263,8 +266,8 @@
   </div>
 </div>
 
-<script src="avatars/engine.js?v=5"></script>
-<script src="avatars/players.js?v=5"></script>
+<script src="avatars/engine.js?v=6"></script>
+<script src="avatars/players.js?v=6"></script>
 <script src="avatars/logros.js?v=5"></script>
 <script src="config.js"></script>
 <script>
